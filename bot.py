@@ -964,12 +964,12 @@ async def on_message(message: discord.Message):
                 embed.add_field(name="Division", value=p["division"], inline=True)
                 embed.add_field(
                     name="Trimmed Mean",
-                    value=f"{p['trimmed_mean_ms']} ms" if p["trimmed_mean_ms"] is not None else "--",
+                    value=f"{p['trimmedMeanMs']} ms" if p.get("trimmedMeanMs") is not None else "--",
                     inline=True,
                 )
                 embed.add_field(
                     name="Fastest Hit",
-                    value=f"{p['fastest_hit_ms']} ms" if p["fastest_hit_ms"] is not None else "--",
+                    value=f"{p['bestMs']} ms" if p.get("bestMs") is not None else "--",
                     inline=True,
                 )
                 embed.add_field(
