@@ -27,7 +27,7 @@ DISCORD_TOKEN = (os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN") or
 DISCORD_REVIEW_WEBHOOK = os.getenv("DISCORD_REVIEW_WEBHOOK", "").strip()
 
 # Dedicated #rwr-judge-jury channel & Cloudflare Worker registry sync
-JUDGE_CHANNEL_ID = int(os.getenv("RWR_JUDGE_CHANNEL_ID", "0"))
+JUDGE_CHANNEL_ID = int(os.getenv("RWR_JUDGE_CHANNEL_ID", "1581086716591218760"))
 JUDGE_CHANNEL_NAME = os.getenv("RWR_JUDGE_CHANNEL_NAME", "rwr-judge-jury").strip().lower()
 
 WORKER_BASE_URL = os.getenv(
