@@ -22,14 +22,14 @@ from google import genai
 # ---------------------------------------------------------
 RWR_JUDGE_ROLE_NAME = os.getenv("RWR_JUDGE_ROLE_NAME", "Gemini Judge & Jury").strip()
 RWR_BOT_LABEL = os.getenv("RWR_BOT_LABEL", "RWR-Bot-4").strip()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6IkEgyfEkpabrDe9Tsjm36RLFGbdjgY4s3RvwnqdzM4WA").strip()
-DISCORD_TOKEN = (os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN") or "MTU1ODIxMjMxMTcyMDY2NTE2OA.GV84pe.ARValN8HIOq86dJ8eBGpnosarGjixypD1XpPKY").strip()
-DISCORD_REVIEW_WEBHOOK = os.getenv("https://discord.com/api/webhooks/1578086939440189621/dU-SIpB0wil3LNyMoBuApfmPrSK68vIHqIREnN11CmHMcO72_hgHJHfGKOxXIIvaLvVD", "").strip()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+RWR_DISCORD_TOKEN = os.getenv("RWR_DISCORD_TOKEN", "").strip()
+DISCORD_TOKEN = (os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN") or RWR_DISCORD_TOKEN).strip()
+DISCORD_REVIEW_WEBHOOK = os.getenv("DISCORD_REVIEW_WEBHOOK", "").strip()
 
 # Dedicated #rwr-judge-jury channel & Cloudflare Worker registry sync
 JUDGE_CHANNEL_ID = int(os.getenv("RWR_JUDGE_CHANNEL_ID", "1581086716591218760"))
 JUDGE_CHANNEL_NAME = os.getenv("RWR_JUDGE_CHANNEL_NAME", "rwr-judge-jury").strip().lower()
-RWR_DISCORD_TOKEN = os.getenv("RWR_DISCORD_TOKEN", "6a3840cbcbc2dcaa9addacfe3af1bbc7767b3f71be3d102f8fae923d827cbb38").strip()
 
 WORKER_BASE_URL = os.getenv(
     "RWR_WORKER_URL",
