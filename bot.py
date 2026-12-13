@@ -986,7 +986,7 @@ async def on_message(message: discord.Message):
                     value=f"{p['clip_name'] or 'None'} ({p['clip_size_mb'] or '--'} MB)",
                     inline=False,
                 )
-                embed.add_field(name="Audit Hash", value=p["audit_hash"] or "--", inline=False)
+                embed.add_field(name="Audit Hash", value=p.get("audit_hash") or p.get("auditHash") or p.get("AUDIT_HASH") or "--", inline=False)
                 embed.add_field(name="Flags", value=", ".join(parsed["flags"]) if parsed["flags"] else "None", inline=False)
                 embed.add_field(name="Registry Sync", value=sync_status, inline=False)
 
