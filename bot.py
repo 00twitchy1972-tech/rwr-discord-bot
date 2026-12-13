@@ -786,9 +786,9 @@ def parse_packet_and_csv(packet_text: str, csv_text: str) -> dict:
         or num_from_text(r"\(([0-9]+(?:\.[0-9]+)?)\s*MB\)", combined)
     )
     over_100mb = (
-        kv.get("OBS_OVER_100MB", "").upper() == "TRUE"
-        or (clip_size_mb is not None and clip_size_mb > 100.0)
-    )
+    kv.get("OBS_OVER_100MB", "").upper() == "TRUE"
+    or (clip_size_mb is not None and clip_size_mb > 800.0)
+)
 
     clip_raw = kv.get("OBS_SOURCE_CLIP") or kv.get("OBS_BUNDLE_CLIP") or ""
     clip_name = Path(clip_raw).name if clip_raw else ""
@@ -816,7 +816,7 @@ def parse_packet_and_csv(packet_text: str, csv_text: str) -> dict:
     if rts and len(rts) != trials_int and mode != "ace":
         flags.append(f"Trial row mismatch: parsed {len(rts)} vs expected {trials_int}")
     if over_100mb:
-        flags.append(f"Clip over 100 MB ({clip_size_mb} MB) - keep/host via bundle folder")
+        flags.append(f"Clip over 800 MB ({clip_size_mb} MB) - keep/host via bundle folder")
 
     verdict = "FLAGGED" if flags else "PASS"
 
