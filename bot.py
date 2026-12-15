@@ -27,9 +27,18 @@ RWR_DISCORD_TOKEN = os.getenv("RWR_DISCORD_TOKEN", "").strip()
 DISCORD_TOKEN = (os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN") or RWR_DISCORD_TOKEN).strip()
 DISCORD_REVIEW_WEBHOOK = os.getenv("DISCORD_REVIEW_WEBHOOK", "").strip()
 
-# Dedicated #rwr-judge-jury channel & Cloudflare Worker registry sync
+# Dedicated Judge/Audit channels & BYOK Coach Q&A channel
 JUDGE_CHANNEL_ID = int(os.getenv("RWR_JUDGE_CHANNEL_ID", "1581086716591218760"))
 JUDGE_CHANNEL_NAME = os.getenv("RWR_JUDGE_CHANNEL_NAME", "rwr-judge-jury").strip().lower()
+RANK_JUDGE_CHANNEL_NAME = os.getenv("RANK_JUDGE_CHANNEL_NAME", "rank-judge-jury").strip().lower()
+COACH_CHANNEL_NAME = os.getenv("BYOK_COACH_CHANNEL_NAME", "byok-coach_gemini").strip().lower()
+WEBHOOK_OPS_CHANNEL_NAME = os.getenv("WEBHOOK_OPS_CHANNEL_NAME", "discord_review_webhook").strip().lower()
+
+FEED_ONLY_CHANNELS = {
+    "reaction_world_records-dot-com",
+    "ranked-reaction",
+    "verified-sub150ms-runs",
+}
 
 WORKER_BASE_URL = os.getenv(
     "RWR_WORKER_URL",
@@ -177,6 +186,16 @@ Verification Rules:
    - If any clear tampering, splicing, or cutting is found, conclude with **[FLAGGED FOR REVIEW]**.
 """
 
+COACH_SYSTEM_PROMPT = (
+    "You are Coach Gemini for SubMilli / Reaction World Records. "
+    "Answer questions clearly and concisely about BYOK setup (keys stay local in browser storage; "
+    "never sent to SubMilli servers), speed tiers (<150ms FAST green, <165ms SHARP blue, "
+    "<185ms STEADY amber, 215ms+ SLOW orange/red, <100ms FOUL), trimmed mean vs. fastest hit, "
+    "trial counts (10, 25, 50, 100), divisions, and binary verification (VERIFIED vs. FLAGGED_REMOVED). "
+    "Direct packet/score submissions to rwr-judge-jury or rank-judge-jury, and remind players "
+    "to hit Reset Run if they enter a room/mode by accident. Never repeat or store raw API keys."
+)
+
 # ---------------------------------------------------------
 # RANKED BENCHMARK SCORING & STAGING ENGINE
 # ---------------------------------------------------------
@@ -184,10 +203,10 @@ TIER_ROLES = [
     (120.0, "Sub-120ms: Apex Inhuman"),
     (130.0, "Sub-130ms: Neural Apex"),
     (140.0, "Sub-140ms: SubMilli Elite"),
-    (150.0, "Sub-150ms: Diamond Reflex"),
-    (165.0, "Sub-165ms: Platinum Reflex"),
-    (180.0, "Sub-180ms: Gold Reflex"),
-    (200.0, "Sub-200ms: Silver / Standard"),
+    (150.0, "Sub-150ms: Fast / Diamond Reflex"),
+    (165.0, "Sub-165ms: Sharp / Platinum Reflex"),
+    (185.0, "Sub-185ms: Steady / Gold Reflex"),
+    (215.0, "215ms+: Slow / Standard"),
 ]
 
 PENDING_RWR_RUNS: dict[str, dict] = {}
@@ -903,6 +922,21 @@ def extract_urls(text: str) -> list[str]:
 def is_google_drive_url(url: str) -> bool:
     return "drive.google.com" in url
 
+def normalize_channel_slug(channel) -> str:
+    raw = (getattr(channel, "name", "") or "").strip().lower()
+    if "·" in raw:
+        raw = raw.split("·", 1)[1].strip()
+    return raw
+
+
+def _ask_coach_gemini_sync(question: str) -> str:
+    resp = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=question,
+        config={"system_instruction": COACH_SYSTEM_PROMPT},
+    )
+    return (getattr(resp, "text", None) or "Couldn't generate a coaching reply right now.").strip()
+
 
 # ---------------------------------------------------------
 # DISCORD EVENT HANDLERS & JUDGE COMMANDS
@@ -999,6 +1033,103 @@ async def on_message(message: discord.Message):
         except Exception as exc:
             print(f"[JUDGE ERROR] {type(exc).__name__}: {exc}")
 
+        await bot.process_commands(message)
+        return
+
+    norm_ch = normalize_channel_slug(message.channel)
+
+    # Keep feed-only and webhook ops rooms quiet from chat/packet replies
+    if norm_ch in FEED_ONLY_CHANNELS or norm_ch == WEBHOOK_OPS_CHANNEL_NAME:
+        await bot.process_commands(message)
+        return
+
+    # Route Ranked Judge & Jury packets into packet parser + Cloudflare Worker sync
+    if norm_ch == RANK_JUDGE_CHANNEL_NAME:
+        print(f"[RANK-JUDGE] Matched ranked judge channel ({ch_id}) | AUTO_PUBLISH={AUTO_PUBLISH}")
+        try:
+            packet_text = ""
+            csv_text = ""
+            for att in message.attachments:
+                fname = att.filename.lower()
+                if fname.endswith(".csv"):
+                    csv_text = (await att.read()).decode("utf-8", errors="replace")
+                elif fname.endswith(".txt") or fname.endswith(".log"):
+                    packet_text = (await att.read()).decode("utf-8", errors="replace")
+
+            if message.content and message.content.strip():
+                content = message.content.strip()
+                if "trial_index,rt_ms" in content and not csv_text:
+                    csv_text = content
+                if not packet_text:
+                    packet_text = content
+
+            if packet_text or csv_text:
+                parsed = parse_packet_and_csv(packet_text, csv_text)
+                p = dict(parsed["payload"])
+                if not p.get("division") or str(p.get("division")).lower() in {"static", "rwr"}:
+                    p["division"] = "ranked"
+
+                sync_status = "Skipped (RWR_AUTO_PUBLISH=false)"
+                if AUTO_PUBLISH and parsed["verdict"] == "PASS":
+                    res = await asyncio.to_thread(post_score_to_worker, p)
+                    sync_status = (
+                        f"Posted ({res['status']}) to {WORKER_BASE_URL}{WORKER_SUBMIT_PATH}"
+                        if res["ok"]
+                        else f"Failed: {res['error']}"
+                    )
+
+                embed = discord.Embed(
+                    title=f"Ranked Judge & Jury Audit: {parsed['verdict']}",
+                    color=discord.Color.green() if parsed["verdict"] == "PASS" else discord.Color.orange(),
+                )
+                embed.add_field(name="Callsign", value=p["callsign"], inline=True)
+                embed.add_field(name="Division", value=p["division"], inline=True)
+                embed.add_field(
+                    name="Trimmed Mean",
+                    value=f"{p['trimmedMeanMs']} ms" if p.get("trimmedMeanMs") is not None else "--",
+                    inline=True,
+                )
+                embed.add_field(
+                    name="Fastest Hit",
+                    value=f"{p['bestMs']} ms" if p.get("bestMs") is not None else "--",
+                    inline=True,
+                )
+                embed.add_field(
+                    name="Sub-150ms Trials",
+                    value=f"{parsed['sub_150_count']}/{parsed['trials_parsed']} ({parsed['sub_150_pct']}%)"
+                    if parsed["trials_parsed"]
+                    else "--",
+                    inline=True,
+                )
+                embed.add_field(name="Fouls", value=str(p["fouls"]), inline=True)
+                embed.add_field(
+                    name="Audit Hash",
+                    value=p.get("audit_hash") or p.get("auditHash") or p.get("AUDIT_HASH") or "--",
+                    inline=False,
+                )
+                embed.add_field(name="Flags", value=", ".join(parsed["flags"]) if parsed["flags"] else "None", inline=False)
+                embed.add_field(name="Registry Sync", value=sync_status, inline=False)
+
+                await message.channel.send(
+                    content=f"```json\n{json.dumps(p, indent=2)}\n```",
+                    embed=embed,
+                )
+        except Exception as exc:
+            print(f"[RANK-JUDGE ERROR] {type(exc).__name__}: {exc}")
+
+        await bot.process_commands(message)
+        return
+
+    # Answer BYOK & rules/coaching questions in #🥼 · byok-coach_gemini
+    if norm_ch == COACH_CHANNEL_NAME:
+        question = (message.content or "").strip()
+        if question:
+            try:
+                async with message.channel.typing():
+                    answer = await asyncio.to_thread(_ask_coach_gemini_sync, question)
+                await message.reply(answer[:1950], mention_author=False)
+            except Exception as exc:
+                print(f"[COACH ERROR] {type(exc).__name__}: {exc}")
         await bot.process_commands(message)
         return
 
