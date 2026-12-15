@@ -876,6 +876,7 @@ def post_score_to_worker(payload: dict) -> dict:
         "trimmedMeanMs": payload.get("trimmedMeanMs"),
         "hits": payload.get("hits"),
         "totalTrials": payload.get("totalTrials"),
+        "fouls": int(payload.get("fouls") or 0),
         "tierLabel": payload.get("tierLabel"),
         "auditHash": payload.get("auditHash"),
         "videoProofUrl": payload.get("videoProofUrl"),
